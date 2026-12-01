@@ -97,6 +97,18 @@
   }
   .hint { font-size: 12px; color: var(--muted); margin: 6px 2px 0; }
   h2 .sub { font-weight: 400; font-size: 12px; }
+  .card.range { margin-bottom: 10px; }
+  .range-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .range-head button { font: inherit; font-size: 13px; font-weight: 400; background: none; border: none; color: var(--holiday); cursor: pointer; padding: 4px; }
+  .range-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .range-row input {
+    flex: 1; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg); color: var(--text); font: inherit; font-size: 15px;
+  }
+  .range-info { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.5em; }
+  .range-info.err { color: var(--holiday); }
+  .cell.off { opacity: .28; cursor: default; background: var(--line); border-color: transparent; }
+  .cell.off .s { color: var(--muted) !important; }
   .copy-inline {
     display: block; width: 100%; height: 48px; margin-top: 10px; border: none; border-radius: 12px;
     background: var(--accent); color: #fff; font: inherit; font-size: 16px; font-weight: 650; cursor: pointer;
@@ -125,6 +137,19 @@
       <button id="next" aria-label="下個月">›</button>
     </div>
   </header>
+
+  <div class="card range">
+    <div class="range-head">
+      <span>Clerk 梯次區間</span>
+      <button type="button" id="clearRange">清除區間</button>
+    </div>
+    <div class="range-row">
+      <input type="date" id="rangeStart" aria-label="區間開始" />
+      <span>～</span>
+      <input type="date" id="rangeEnd" aria-label="區間結束" />
+    </div>
+    <div class="range-info" id="rangeInfo"></div>
+  </div>
 
   <div class="card">
     <div class="weekdays">
@@ -195,6 +220,7 @@
         if (parsed.months && typeof parsed.months === 'object') data.months = parsed.months;
         if (typeof parsed.footer === 'string') data.footer = parsed.footer;
         if (typeof parsed.clerkFooter === 'string') data.clerkFooter = parsed.clerkFooter;
+        if (parsed.range && typeof parsed.range === 'object') data.range = parsed.range;
       }
     }
   } catch (_) {}
@@ -209,33 +235,91 @@
     const wd = new Date(y, m - 1, d).getDay();
     return wd === 0 || wd === 6 || GOV_HOLIDAYS.has(`${y}-${pad(m)}-${pad(d)}`);
   };
+  const isoOf = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+  const parseIso = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  };
   const monthSel = () => {
     const k = ymKey(year, month);
     if (!data.months[k] || typeof data.months[k] !== 'object') data.months[k] = {};
     return data.months[k];
   };
+  const getSt = (y, m, d) => {
+    const s = (data.months[ymKey(y, m)] || {})[d];
+    return LABEL[s] ? s : '';
+  };
+
+  // 有效區間 → {start, end}（Date）；沒設或不合法 → null
+  function activeRange() {
+    const r = data.range;
+    if (!r) return null;
+    const a = parseIso(r.start), b = parseIso(r.end);
+    if (!a || !b || b < a) return null;
+    return { start: a, end: b };
+  }
+  const inRange = (y, m, d) => {
+    const r = activeRange();
+    if (!r) return true;
+    const t = new Date(y, m - 1, d);
+    return t >= r.start && t <= r.end;
+  };
+  // 訊息涵蓋的日期：有區間＝區間（可跨月），沒有＝目前顯示月份
+  function targetDates() {
+    const r = activeRange();
+    const out = [];
+    if (r) {
+      for (let t = new Date(r.start); t <= r.end; t.setDate(t.getDate() + 1)) {
+        out.push([t.getFullYear(), t.getMonth() + 1, t.getDate()]);
+      }
+    } else {
+      const total = new Date(year, month, 0).getDate();
+      for (let d = 1; d <= total; d++) out.push([year, month, d]);
+    }
+    return out;
+  }
 
   function buildText() {
-    const sel = data.months[ymKey(year, month)] || {};
-    const days = Object.keys(sel).map(Number).filter((d) => LABEL[sel[d]]).sort((a, b) => a - b);
-    if (!days.length) return '';
-    const lines = days.map((d) => `${month}/${d}${LABEL[sel[d]]}${isHoliday(year, month, d) ? HOLIDAY_NOTE : ''}`);
+    const lines = [];
+    for (const [y, m, d] of targetDates()) {
+      const st = getSt(y, m, d);
+      if (st) lines.push(`${m}/${d}${LABEL[st]}${isHoliday(y, m, d) ? HOLIDAY_NOTE : ''}`);
+    }
+    if (!lines.length) return '';
     const footer = data.footer.trim();
     return lines.join('\n') + (footer ? '\n' + footer : '');
   }
 
   function buildClerkText() {
-    const sel = data.months[ymKey(year, month)] || {};
-    const total = new Date(year, month, 0).getDate();
     const lines = [];
-    for (let d = 1; d <= total; d++) {
-      if (isHoliday(year, month, d)) continue;
-      const rest = CLERK_REST[LABEL[sel[d]] ? sel[d] : ''];
-      if (rest) lines.push(`${month}/${d}${rest}`);
+    for (const [y, m, d] of targetDates()) {
+      if (isHoliday(y, m, d)) continue;
+      const rest = CLERK_REST[getSt(y, m, d)];
+      if (rest) lines.push(`${m}/${d}${rest}`);
     }
     if (!lines.length) return '';
     const footer = data.clerkFooter.trim();
     return lines.join('\n') + (footer ? '\n' + footer : '');
+  }
+
+  function renderRangeInfo() {
+    const info = $('rangeInfo');
+    const r = data.range;
+    info.classList.remove('err');
+    if (!r || (!r.start && !r.end)) {
+      info.textContent = '未設定：以顯示的整個月份計算';
+    } else if (!activeRange()) {
+      const a = parseIso(r.start), b = parseIso(r.end);
+      if (a && b) { info.textContent = '結束日早於開始日'; info.classList.add('err'); }
+      else info.textContent = '請選完開始與結束日';
+    } else {
+      const { start, end } = activeRange();
+      const days = Math.round((end - start) / 86400000) + 1;
+      let wd = 0;
+      for (const [y, m, d] of targetDates()) if (!isHoliday(y, m, d)) wd++;
+      info.textContent = `共 ${days} 天，平日 ${wd} 天；訊息只列區間內日期`;
+    }
+    $('clear').textContent = activeRange() ? '清除區間內選擇' : '清除本月';
   }
 
   function render() {
@@ -244,7 +328,6 @@
     grid.textContent = '';
     const first = new Date(year, month - 1, 1).getDay();
     const total = new Date(year, month, 0).getDate();
-    const sel = data.months[ymKey(year, month)] || {};
     for (let i = 0; i < first; i++) {
       const e = document.createElement('div');
       e.className = 'cell empty';
@@ -252,23 +335,29 @@
     }
     for (let d = 1; d <= total; d++) {
       const wd = new Date(year, month - 1, d).getDay();
-      const st = sel[d] || '';
+      const st = getSt(year, month, d);
+      const on = inRange(year, month, d);
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'cell' + (st ? ' ' + st : '') + (isHoliday(year, month, d) ? ' hol' : '');
+      b.className = 'cell' + (st ? ' ' + st : '') + (isHoliday(year, month, d) ? ' hol' : '') + (on ? '' : ' off');
       if (year === now.getFullYear() && month === now.getMonth() + 1 && d === now.getDate()) b.classList.add('today');
       b.innerHTML = `<span class="d">${d}</span><span class="s">${st ? LABEL[st] : ''}</span>` +
         (wd === 2 || wd === 4 ? '<span class="moon">🌙</span>' : '');
-      b.setAttribute('aria-label', `${month}月${d}日 ${st ? LABEL[st] : '未選'}`);
-      b.addEventListener('click', () => {
-        const s = monthSel();
-        const next = STATES[(STATES.indexOf(s[d] || '') + 1) % STATES.length];
-        if (next) s[d] = next; else delete s[d];
-        save();
-        render();
-      });
+      b.setAttribute('aria-label', `${month}月${d}日 ${on ? (st ? LABEL[st] : '未選') : '區間外'}`);
+      if (on) {
+        b.addEventListener('click', () => {
+          const s = monthSel();
+          const next = STATES[(STATES.indexOf(s[d] || '') + 1) % STATES.length];
+          if (next) s[d] = next; else delete s[d];
+          save();
+          render();
+        });
+      } else {
+        b.disabled = true;
+      }
       grid.appendChild(b);
     }
+    renderRangeInfo();
     const text = buildText();
     const pre = $('preview');
     if (text) pre.textContent = text;
@@ -277,7 +366,7 @@
     const ctext = buildClerkText();
     const cpre = $('clerkPreview');
     if (ctext) cpre.textContent = ctext;
-    else cpre.innerHTML = '<span class="ph">本月平日都由 PGY 照光</span>';
+    else cpre.innerHTML = `<span class="ph">${activeRange() ? '區間內' : '本月'}平日都由 PGY 照光</span>`;
     $('copyClerk').disabled = !ctext;
   }
 
@@ -321,13 +410,48 @@
   $('prev').addEventListener('click', () => { month--; if (month < 1) { month = 12; year--; } render(); });
   $('next').addEventListener('click', () => { month++; if (month > 12) { month = 1; year++; } render(); });
   $('clear').addEventListener('click', () => {
-    const k = ymKey(year, month);
-    if (!data.months[k] || !Object.keys(data.months[k]).length) return;
-    if (!confirm(`清除 ${month} 月的所有選擇？`)) return;
-    delete data.months[k];
+    const r = activeRange();
+    if (r) {
+      const hits = targetDates().filter(([y, m, d]) => getSt(y, m, d));
+      if (!hits.length) return;
+      if (!confirm(`清除區間內 ${hits.length} 天的選擇？`)) return;
+      for (const [y, m, d] of hits) delete data.months[ymKey(y, m)][d];
+    } else {
+      const k = ymKey(year, month);
+      if (!data.months[k] || !Object.keys(data.months[k]).length) return;
+      if (!confirm(`清除 ${month} 月的所有選擇？`)) return;
+      delete data.months[k];
+    }
     save();
     render();
   });
+
+  // 區間輸入
+  const rs = $('rangeStart'), re = $('rangeEnd');
+  if (data.range) { rs.value = data.range.start || ''; re.value = data.range.end || ''; }
+  const jumpTo = (dt) => { year = dt.getFullYear(); month = dt.getMonth() + 1; };
+  const onRange = (changed) => {
+    // 只填開始日時，結束日預設 +20 天（約三週梯次）
+    if (changed === 'start' && rs.value && !re.value) {
+      const a = parseIso(rs.value);
+      a.setDate(a.getDate() + 20);
+      re.value = isoOf(a.getFullYear(), a.getMonth() + 1, a.getDate());
+    }
+    data.range = (rs.value || re.value) ? { start: rs.value, end: re.value } : null;
+    save();
+    const r = activeRange();
+    if (r && changed === 'start') jumpTo(r.start);
+    render();
+  };
+  rs.addEventListener('change', () => onRange('start'));
+  re.addEventListener('change', () => onRange('end'));
+  $('clearRange').addEventListener('click', () => {
+    rs.value = ''; re.value = '';
+    data.range = null;
+    save();
+    render();
+  });
+  if (activeRange()) jumpTo(activeRange().start);
 
   for (const key of Object.keys(DEFAULTS)) {
     const el = $(key);
