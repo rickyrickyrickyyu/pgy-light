@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>PGY 照光時段</title>
+<meta name="description" content="點選日期與時段，產生需要 PGY 協助照光的訊息並複製" />
+<meta name="theme-color" content="#0f766e" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="PGY照光" />
+<style>
+  :root {
+    --bg: #f6f7f8;
+    --card: #ffffff;
+    --text: #1c2024;
+    --muted: #6b7280;
+    --line: #e3e6ea;
+    --accent: #0f766e;
+    --holiday: #c2410c;
+    --am: #2563eb;
+    --am-bg: #dbeafe;
+    --pm: #b45309;
+    --pm-bg: #fde9c8;
+    --full: #7c3aed;
+    --full-bg: #ede4fe;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111315;
+      --card: #1b1e21;
+      --text: #e8eaed;
+      --muted: #9aa1a9;
+      --line: #2c3035;
+      --accent: #2dd4bf;
+      --holiday: #fb923c;
+      --am: #93c5fd;
+      --am-bg: #1e3a5f;
+      --pm: #fcd34d;
+      --pm-bg: #4a3512;
+      --full: #c4b5fd;
+      --full-bg: #3b2a63;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    padding: env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom));
+  }
+  main { max-width: 520px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 0 10px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .month-nav { display: flex; align-items: center; gap: 4px; }
+  .month-nav button {
+    width: 40px; height: 40px; border: 1px solid var(--line); background: var(--card);
+    color: var(--text); border-radius: 10px; font-size: 18px; cursor: pointer;
+  }
+  .month-label { min-width: 104px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; }
+  .weekdays, .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .weekdays div { text-align: center; font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
+  .weekdays .we { color: var(--holiday); }
+  .cell {
+    position: relative; aspect-ratio: 1 / 1.08; border: 1px solid var(--line); border-radius: 10px;
+    background: transparent; color: var(--text); font: inherit; padding: 4px 2px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    cursor: pointer; user-select: none; min-width: 0;
+  }
+  .cell.empty { border: none; cursor: default; }
+  .cell .d { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cell.hol .d { color: var(--holiday); }
+  .cell .s { font-size: 12px; font-weight: 600; min-height: 18px; }
+  .cell .moon { position: absolute; top: 2px; right: 3px; font-size: 9px; opacity: .55; }
+  .cell.today { box-shadow: inset 0 0 0 2px var(--accent); }
+  .cell.am { background: var(--am-bg); border-color: transparent; } .cell.am .s { color: var(--am); }
+  .cell.pm { background: var(--pm-bg); border-color: transparent; } .cell.pm .s { color: var(--pm); }
+  .cell.full { background: var(--full-bg); border-color: transparent; } .cell.full .s { color: var(--full); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); padding: 8px 2px 0; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 18px 2px 6px; display: flex; justify-content: space-between; align-items: center; }
+  h2 button { font: inherit; font-size: 13px; background: none; border: none; color: var(--holiday); cursor: pointer; padding: 4px; }
+  pre {
+    margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 15px;
+    min-height: 3em;
+  }
+  pre .ph { color: var(--muted); }
+  textarea {
+    width: 100%; min-height: 70px; resize: vertical; border: none; background: transparent; color: var(--text);
+    font: inherit; font-size: 15px; padding: 0; outline: none;
+  }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 2px 0; }
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--bg) 70%, transparent);
+  }
+  .bar button {
+    display: block; width: 100%; max-width: 520px; margin: 0 auto; height: 52px; border: none; border-radius: 14px;
+    background: var(--accent); color: #fff; font: inherit; font-size: 17px; font-weight: 650; cursor: pointer;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bar button { color: #06201d; } }
+  .bar button:disabled { opacity: .4; cursor: default; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(10px);
+    background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 20px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PGY 照光時段</h1>
+    <div class="month-nav">
+      <button id="prev" aria-label="上個月">‹</button>
+      <div class="month-label" id="monthLabel"></div>
+      <button id="next" aria-label="下個月">›</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="weekdays">
+      <div class="we">日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div class="we">六</div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="legend">
+      <span>點一下循環：</span>
+      <span><i style="background:var(--am-bg)"></i>上午</span>
+      <span><i style="background:var(--pm-bg)"></i>下午</span>
+      <span><i style="background:var(--full-bg)"></i>整天</span>
+      <span>🌙 夜間照光日</span>
+    </div>
+  </div>
+
+  <h2>預覽 <button id="clear">清除本月</button></h2>
+  <div class="card"><pre id="preview"></pre></div>
+
+  <h2>結尾文字 <button id="resetFooter" style="color:var(--muted)">還原預設</button></h2>
+  <div class="card"><textarea id="footer" rows="3"></textarea></div>
+  <p class="hint">週六日與國定假日會自動加「（假日可以由值班）」。選擇只存在這支手機的瀏覽器。</p>
+</main>
+
+<div class="bar"><button id="copy">複製文字</button></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const STORE_KEY = 'pgy-light.v1';
+  const DEFAULT_FOOTER = '以上是除了夜間照光以外\n會需要由pgy幫忙照光的時間！請後續大家再幫忙協調，謝謝';
+  const HOLIDAY_NOTE = '（假日可以由值班）';
+  const STATES = ['', 'am', 'pm', 'full'];
+  const LABEL = { am: '上午', pm: '下午', full: '整天' };
+  // 政府行事曆平日放假日（同 schedule-tools/schedule_lib.GOV_HOLIDAYS；117 年公告後補）
+  const GOV_HOLIDAYS = new Set([
+    '2026-09-25', '2026-09-28', '2026-10-09', '2026-10-26', '2026-12-25',
+    '2027-01-01', '2027-02-04', '2027-02-05', '2027-02-08', '2027-02-09', '2027-02-10',
+    '2027-03-01', '2027-04-05', '2027-04-06', '2027-04-30', '2027-06-09',
+    '2027-09-15', '2027-09-28', '2027-10-11', '2027-10-25', '2027-12-24', '2027-12-31',
+  ]);
+
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymKey = (y, m) => `${y}-${pad(m)}`;
+
+  let data = { months: {}, footer: DEFAULT_FOOTER };
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.months && typeof parsed.months === 'object') data.months = parsed.months;
+        if (typeof parsed.footer === 'string') data.footer = parsed.footer;
+      }
+    }
+  } catch (_) {}
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (_) {} };
+
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1;
+  if (now.getDate() >= 20) { month++; if (month > 12) { month = 1; year++; } } // 月底多半在排下個月
+
+  const isHoliday = (y, m, d) => {
+    const wd = new Date(y, m - 1, d).getDay();
+    return wd === 0 || wd === 6 || GOV_HOLIDAYS.has(`${y}-${pad(m)}-${pad(d)}`);
+  };
+  const monthSel = () => {
+    const k = ymKey(year, month);
+    if (!data.months[k] || typeof data.months[k] !== 'object') data.months[k] = {};
+    return data.months[k];
+  };
+
+  function buildText() {
+    const sel = data.months[ymKey(year, month)] || {};
+    const days = Object.keys(sel).map(Number).filter((d) => LABEL[sel[d]]).sort((a, b) => a - b);
+    if (!days.length) return '';
+    const lines = days.map((d) => `${month}/${d}${LABEL[sel[d]]}${isHoliday(year, month, d) ? HOLIDAY_NOTE : ''}`);
+    const footer = data.footer.trim();
+    return lines.join('\n') + (footer ? '\n' + footer : '');
+  }
+
+  function render() {
+    $('monthLabel').textContent = `${year} 年 ${month} 月`;
+    const grid = $('grid');
+    grid.textContent = '';
+    const first = new Date(year, month - 1, 1).getDay();
+    const total = new Date(year, month, 0).getDate();
+    const sel = data.months[ymKey(year, month)] || {};
+    for (let i = 0; i < first; i++) {
+      const e = document.createElement('div');
+      e.className = 'cell empty';
+      grid.appendChild(e);
+    }
+    for (let d = 1; d <= total; d++) {
+      const wd = new Date(year, month - 1, d).getDay();
+      const st = sel[d] || '';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cell' + (st ? ' ' + st : '') + (isHoliday(year, month, d) ? ' hol' : '');
+      if (year === now.getFullYear() && month === now.getMonth() + 1 && d === now.getDate()) b.classList.add('today');
+      b.innerHTML = `<span class="d">${d}</span><span class="s">${st ? LABEL[st] : ''}</span>` +
+        (wd === 2 || wd === 4 ? '<span class="moon">🌙</span>' : '');
+      b.setAttribute('aria-label', `${month}月${d}日 ${st ? LABEL[st] : '未選'}`);
+      b.addEventListener('click', () => {
+        const s = monthSel();
+        const next = STATES[(STATES.indexOf(s[d] || '') + 1) % STATES.length];
+        if (next) s[d] = next; else delete s[d];
+        save();
+        render();
+      });
+      grid.appendChild(b);
+    }
+    const text = buildText();
+    const pre = $('preview');
+    if (text) pre.textContent = text;
+    else pre.innerHTML = '<span class="ph">點上面的日期開始選</span>';
+    $('copy').disabled = !text;
+  }
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), 1600);
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  $('copy').addEventListener('click', async () => {
+    const text = buildText();
+    if (!text) return;
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) ok = fallbackCopy(text);
+    toast(ok ? '已複製，去 LINE 貼上' : '複製失敗，請長按預覽文字手動複製');
+  });
+
+  $('prev').addEventListener('click', () => { month--; if (month < 1) { month = 12; year--; } render(); });
+  $('next').addEventListener('click', () => { month++; if (month > 12) { month = 1; year++; } render(); });
+  $('clear').addEventListener('click', () => {
+    const k = ymKey(year, month);
+    if (!data.months[k] || !Object.keys(data.months[k]).length) return;
+    if (!confirm(`清除 ${month} 月的所有選擇？`)) return;
+    delete data.months[k];
+    save();
+    render();
+  });
+
+  const footerEl = $('footer');
+  footerEl.value = data.footer;
+  footerEl.addEventListener('input', () => { data.footer = footerEl.value; save(); render(); });
+  $('resetFooter').addEventListener('click', () => {
+    data.footer = DEFAULT_FOOTER;
+    footerEl.value = DEFAULT_FOOTER;
+    save();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
