@@ -52,7 +52,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
     font-size: 16px;
     line-height: 1.5;
-    padding: env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom));
+    padding: env(safe-area-inset-top) 16px calc(32px + env(safe-area-inset-bottom));
   }
   main { max-width: 520px; margin: 0 auto; }
   header { display: flex; align-items: center; justify-content: space-between; padding: 14px 0 10px; }
@@ -96,18 +96,19 @@
     font: inherit; font-size: 15px; padding: 0; outline: none;
   }
   .hint { font-size: 12px; color: var(--muted); margin: 6px 2px 0; }
-  .bar {
-    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    background: linear-gradient(to top, var(--bg) 70%, transparent);
+  h2 .sub { font-weight: 400; font-size: 12px; }
+  .copy-inline {
+    display: block; width: 100%; height: 48px; margin-top: 10px; border: none; border-radius: 12px;
+    background: var(--accent); color: #fff; font: inherit; font-size: 16px; font-weight: 650; cursor: pointer;
   }
-  .bar button {
-    display: block; width: 100%; max-width: 520px; margin: 0 auto; height: 52px; border: none; border-radius: 14px;
-    background: var(--accent); color: #fff; font: inherit; font-size: 17px; font-weight: 650; cursor: pointer;
-  }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bar button { color: #06201d; } }
-  .bar button:disabled { opacity: .4; cursor: default; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .copy-inline { color: #06201d; } }
+  .copy-inline:disabled { opacity: .4; cursor: default; }
+  details.edit { margin-top: 18px; }
+  details.edit summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
+  details.edit h2 { margin: 12px 0 4px; }
+  details.edit textarea { border-top: 1px solid var(--line); padding-top: 6px; }
   .toast {
-    position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(10px);
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(10px);
     background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 20px; font-size: 14px;
     opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
   }
@@ -139,22 +140,38 @@
     </div>
   </div>
 
-  <h2>預覽 <button id="clear">清除本月</button></h2>
-  <div class="card"><pre id="preview"></pre></div>
+  <h2>PGY 訊息 <button id="clear">清除本月</button></h2>
+  <div class="card">
+    <pre id="preview"></pre>
+    <button class="copy-inline" id="copy">複製 PGY 訊息</button>
+  </div>
 
-  <h2>結尾文字 <button id="resetFooter" style="color:var(--muted)">還原預設</button></h2>
-  <div class="card"><textarea id="footer" rows="3"></textarea></div>
-  <p class="hint">週六日與國定假日會自動加「（假日可以由值班）」。選擇只存在這支手機的瀏覽器。</p>
+  <h2>Clerk 訊息 <span class="sub">平日未給 PGY 的上午／下午</span></h2>
+  <div class="card">
+    <pre id="clerkPreview"></pre>
+    <button class="copy-inline" id="copyClerk">複製 Clerk 訊息</button>
+  </div>
+
+  <details class="card edit">
+    <summary>編輯結尾文字</summary>
+    <h2>PGY 結尾 <button class="reset" data-key="footer">還原預設</button></h2>
+    <textarea id="footer" rows="3"></textarea>
+    <h2>Clerk 結尾 <button class="reset" data-key="clerkFooter">還原預設</button></h2>
+    <textarea id="clerkFooter" rows="2"></textarea>
+  </details>
+  <p class="hint">週六日與國定假日會自動加「（假日可以由值班）」，也不列入 clerk 時段。選擇只存在這支手機的瀏覽器。</p>
 </main>
-
-<div class="bar"><button id="copy">複製文字</button></div>
 <div class="toast" id="toast"></div>
 
 <script>
 (() => {
   const STORE_KEY = 'pgy-light.v1';
   const DEFAULT_FOOTER = '以上是除了夜間照光以外\n會需要由pgy幫忙照光的時間！請後續大家再幫忙協調，謝謝';
+  const DEFAULT_CLERK_FOOTER = '以上時段為需要由clerk幫忙照光的時段，謝謝！';
+  const DEFAULTS = { footer: DEFAULT_FOOTER, clerkFooter: DEFAULT_CLERK_FOOTER };
   const HOLIDAY_NOTE = '（假日可以由值班）';
+  // PGY 選了什麼 → clerk 要補的時段（平日才算）
+  const CLERK_REST = { '': '整天', am: '下午', pm: '上午', full: '' };
   const STATES = ['', 'am', 'pm', 'full'];
   const LABEL = { am: '上午', pm: '下午', full: '整天' };
   // 政府行事曆平日放假日（同 schedule-tools/schedule_lib.GOV_HOLIDAYS；117 年公告後補）
@@ -169,7 +186,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const ymKey = (y, m) => `${y}-${pad(m)}`;
 
-  let data = { months: {}, footer: DEFAULT_FOOTER };
+  let data = { months: {}, footer: DEFAULT_FOOTER, clerkFooter: DEFAULT_CLERK_FOOTER };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
@@ -177,6 +194,7 @@
       if (parsed && typeof parsed === 'object') {
         if (parsed.months && typeof parsed.months === 'object') data.months = parsed.months;
         if (typeof parsed.footer === 'string') data.footer = parsed.footer;
+        if (typeof parsed.clerkFooter === 'string') data.clerkFooter = parsed.clerkFooter;
       }
     }
   } catch (_) {}
@@ -203,6 +221,20 @@
     if (!days.length) return '';
     const lines = days.map((d) => `${month}/${d}${LABEL[sel[d]]}${isHoliday(year, month, d) ? HOLIDAY_NOTE : ''}`);
     const footer = data.footer.trim();
+    return lines.join('\n') + (footer ? '\n' + footer : '');
+  }
+
+  function buildClerkText() {
+    const sel = data.months[ymKey(year, month)] || {};
+    const total = new Date(year, month, 0).getDate();
+    const lines = [];
+    for (let d = 1; d <= total; d++) {
+      if (isHoliday(year, month, d)) continue;
+      const rest = CLERK_REST[LABEL[sel[d]] ? sel[d] : ''];
+      if (rest) lines.push(`${month}/${d}${rest}`);
+    }
+    if (!lines.length) return '';
+    const footer = data.clerkFooter.trim();
     return lines.join('\n') + (footer ? '\n' + footer : '');
   }
 
@@ -242,6 +274,11 @@
     if (text) pre.textContent = text;
     else pre.innerHTML = '<span class="ph">點上面的日期開始選</span>';
     $('copy').disabled = !text;
+    const ctext = buildClerkText();
+    const cpre = $('clerkPreview');
+    if (ctext) cpre.textContent = ctext;
+    else cpre.innerHTML = '<span class="ph">本月平日都由 PGY 照光</span>';
+    $('copyClerk').disabled = !ctext;
   }
 
   function toast(msg) {
@@ -266,8 +303,7 @@
     return ok;
   }
 
-  $('copy').addEventListener('click', async () => {
-    const text = buildText();
+  async function copyText(text) {
     if (!text) return;
     let ok = false;
     try {
@@ -278,7 +314,9 @@
     } catch (_) {}
     if (!ok) ok = fallbackCopy(text);
     toast(ok ? '已複製，去 LINE 貼上' : '複製失敗，請長按預覽文字手動複製');
-  });
+  }
+  $('copy').addEventListener('click', () => copyText(buildText()));
+  $('copyClerk').addEventListener('click', () => copyText(buildClerkText()));
 
   $('prev').addEventListener('click', () => { month--; if (month < 1) { month = 12; year--; } render(); });
   $('next').addEventListener('click', () => { month++; if (month > 12) { month = 1; year++; } render(); });
@@ -291,15 +329,18 @@
     render();
   });
 
-  const footerEl = $('footer');
-  footerEl.value = data.footer;
-  footerEl.addEventListener('input', () => { data.footer = footerEl.value; save(); render(); });
-  $('resetFooter').addEventListener('click', () => {
-    data.footer = DEFAULT_FOOTER;
-    footerEl.value = DEFAULT_FOOTER;
+  for (const key of Object.keys(DEFAULTS)) {
+    const el = $(key);
+    el.value = data[key];
+    el.addEventListener('input', () => { data[key] = el.value; save(); render(); });
+  }
+  document.querySelectorAll('button.reset').forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.key;
+    data[key] = DEFAULTS[key];
+    $(key).value = DEFAULTS[key];
     save();
     render();
-  });
+  }));
 
   render();
 })();
